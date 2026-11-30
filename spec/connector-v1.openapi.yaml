@@ -1,0 +1,241 @@
+openapi: 3.1.0
+info:
+  title: DingAuth Role Connector
+  version: "1"
+  description: |
+    Implemented by each business application and called by the DingAuth admin center.
+    Semantics are defined in docs/05-role-connector.md; token rules in docs/06-management-token.md.
+servers:
+  - url: https://{appHost}/api/dingauth/connector/v1
+    variables:
+      appHost:
+        default: app.example.invalid
+security:
+  - managementToken: []
+paths:
+  /manifest:
+    get:
+      operationId: getManifest
+      description: Requires scope connector.read.
+      parameters: [{$ref: '#/components/parameters/RequestId'}]
+      responses:
+        '200':
+          description: Application manifest
+          content: {application/json: {schema: {$ref: '#/components/schemas/Manifest'}}}
+        default: {$ref: '#/components/responses/Error'}
+  /roles:
+    get:
+      operationId: listRoles
+      description: Requires scope connector.read.
+      parameters: [{$ref: '#/components/parameters/RequestId'}]
+      responses:
+        '200':
+          description: Role catalog
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Role'}}
+        default: {$ref: '#/components/responses/Error'}
+  /assignments:
+    get:
+      operationId: listAssignments
+      description: Requires scope connector.read.
+      parameters:
+        - {$ref: '#/components/parameters/RequestId'}
+        - {name: role, in: query, required: true, schema: {type: string}}
+        - {name: cursor, in: query, required: false, schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 100}}
+      responses:
+        '200':
+          description: Assignments of one role, including non-editable sources
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [role, version, items, nextCursor]
+                properties:
+                  role: {type: string}
+                  version: {type: string}
+                  items: {type: array, items: {$ref: '#/components/schemas/Assignment'}}
+                  nextCursor: {type: [string, 'null']}
+        default: {$ref: '#/components/responses/Error'}
+  /assignments/grant:
+    post:
+      operationId: grantRole
+      description: Requires scope connector.write. Idempotent; see docs/05-role-connector.md.
+      parameters: [{$ref: '#/components/parameters/RequestId'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/ChangeRequest'}}}
+      responses:
+        '200':
+          description: Result
+          content: {application/json: {schema: {$ref: '#/components/schemas/ChangeResult'}}}
+        default: {$ref: '#/components/responses/Error'}
+  /assignments/revoke:
+    post:
+      operationId: revokeRole
+      description: Requires scope connector.write. Idempotent; removes only MANUAL / DEPARTMENT_RULE records.
+      parameters: [{$ref: '#/components/parameters/RequestId'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/ChangeRequest'}}}
+      responses:
+        '200':
+          description: Result
+          content: {application/json: {schema: {$ref: '#/components/schemas/ChangeResult'}}}
+        default: {$ref: '#/components/responses/Error'}
+  /subjects/effective:
+    get:
+      operationId: getEffectiveRoles
+      description: Requires scope connector.read.
+      parameters:
+        - {$ref: '#/components/parameters/RequestId'}
+        - {name: dingUserId, in: query, required: true, schema: {type: string}}
+        - {name: dingUnionId, in: query, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Effective roles and admission of one person
+          content: {application/json: {schema: {$ref: '#/components/schemas/Effective'}}}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    managementToken:
+      type: http
+      scheme: bearer
+      bearerFormat: 'JWT (typ dingauth-mgmt+jwt, RS256)'
+  parameters:
+    RequestId:
+      name: X-DingAuth-Request-Id
+      in: header
+      required: true
+      schema: {type: string, format: uuid}
+  responses:
+    Error:
+      description: Error
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+  schemas:
+    Manifest:
+      type: object
+      required: [protocolVersion, kitVersion, application, admission, capabilities]
+      properties:
+        protocolVersion: {const: "1"}
+        kitVersion: {type: string}
+        application:
+          type: object
+          required: [code, name]
+          properties:
+            code: {type: string, pattern: '^[a-z][a-z0-9-]{1,49}$'}
+            name: {type: string}
+        admission:
+          type: object
+          required: [policy]
+          properties:
+            policy: {enum: [ALL_ACTIVE, ASSIGNED]}
+        capabilities:
+          type: object
+          required: [departmentGrants, directorySubscribed]
+          properties:
+            departmentGrants: {type: boolean}
+            directorySubscribed: {type: boolean}
+    Role:
+      type: object
+      required: [code, name, privileged, grantsAdmission, grantable]
+      properties:
+        code: {type: string}
+        name: {type: string}
+        description: {type: string}
+        privileged: {type: boolean}
+        grantsAdmission: {type: boolean}
+        grantable:
+          type: object
+          required: [employee, department]
+          properties:
+            employee: {type: boolean}
+            department: {type: boolean}
+    EmployeeSubject:
+      type: object
+      required: [type, dingUserId, dingUnionId]
+      properties:
+        type: {const: EMPLOYEE}
+        dingUserId: {type: string}
+        dingUnionId: {type: string}
+        centerEmployeeId: {type: string}
+        name: {type: string, readOnly: true}
+        localStatus: {type: string, readOnly: true}
+    DepartmentSubject:
+      type: object
+      required: [type, centerDepartmentId]
+      properties:
+        type: {const: DEPARTMENT}
+        centerDepartmentId: {type: string}
+        includeChildren: {type: boolean, default: false}
+        name: {type: string, readOnly: true}
+    Subject:
+      oneOf:
+        - {$ref: '#/components/schemas/EmployeeSubject'}
+        - {$ref: '#/components/schemas/DepartmentSubject'}
+      discriminator: {propertyName: type}
+    Source:
+      enum: [MANUAL, DEPARTMENT_RULE, DERIVED, DEFAULT]
+    Assignment:
+      type: object
+      required: [subject, source, editable]
+      properties:
+        subject: {$ref: '#/components/schemas/Subject'}
+        source: {$ref: '#/components/schemas/Source'}
+        editable: {type: boolean}
+        detail: {type: string}
+    ChangeRequest:
+      type: object
+      required: [role, subject, reason]
+      properties:
+        role: {type: string}
+        subject: {$ref: '#/components/schemas/Subject'}
+        reason: {type: string, minLength: 1, maxLength: 200}
+        expectedVersion: {type: string}
+    ChangeResult:
+      type: object
+      required: [changed, version]
+      properties:
+        changed: {type: boolean}
+        version: {type: string}
+    Effective:
+      type: object
+      required: [subject, admitted, admissionReason, roles]
+      properties:
+        subject: {$ref: '#/components/schemas/EmployeeSubject'}
+        admitted: {type: boolean}
+        admissionReason: {type: string}
+        roles:
+          type: array
+          items:
+            type: object
+            required: [role, sources]
+            properties:
+              role: {type: string}
+              sources:
+                type: array
+                items:
+                  type: object
+                  required: [source, editable]
+                  properties:
+                    source: {$ref: '#/components/schemas/Source'}
+                    editable: {type: boolean}
+                    centerDepartmentId: {type: string}
+                    detail: {type: string}
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              enum: [INVALID_REQUEST, INVALID_TOKEN, INSUFFICIENT_SCOPE, UNKNOWN_ROLE, UNKNOWN_SUBJECT,
+                     VERSION_CONFLICT, IDENTITY_CONFLICT, SOURCE_NOT_EDITABLE, NOT_GRANTABLE, BUSINESS_RULE, UNAVAILABLE]
+            message: {type: string}

@@ -1,0 +1,25 @@
+# 接入申请清单：应用负责人填写后交给 DingAuth 管理员。不要填写任何密钥。
+application:
+  code: ""            # 期望的应用编码，^[a-z][a-z0-9-]{1,49}$，由管理员最终确认
+  name: ""
+  owner: ""           # 负责人
+  repository: ""
+environments:
+  test:
+    base-url: https://<app>.unihope.test
+    webhook-url: https://<app>.unihope.test/api/directory-events/dingauth
+    connector-url: https://<app>.unihope.test/api/dingauth/connector/v1
+  production:
+    base-url: https://<app>.unihope.com
+    webhook-url: https://<app>.unihope.com/api/directory-events/dingauth
+    connector-url: https://<app>.unihope.com/api/dingauth/connector/v1
+directory:
+  scope: ""           # 需要的部门/员工范围，如 "全公司" 或 "设计中心及下级"
+  ding-identifiers: true   # 需要 dingUserId/dingUnionId 做身份匹配时为 true（通常需要）
+login:
+  mode: app-native    # 应用自己钉钉免登
+  dingtalk-app-key: "" # 应用自己钉钉应用的 AppKey（非密钥，用于核对同一企业）
+roles:                # 预计角色，便于管理员提前了解
+  - code: ADMIN
+    name: 管理员
+admission-policy: ASSIGNED   # ALL_ACTIVE 或 ASSIGNED
