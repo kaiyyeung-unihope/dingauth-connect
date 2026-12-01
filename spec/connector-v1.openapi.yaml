@@ -5,6 +5,8 @@ info:
   description: |
     Implemented by each business application and called by the DingAuth admin center.
     Semantics are defined in docs/05-role-connector.md; token rules in docs/06-management-token.md.
+    The server path below is the fixed default; an existing app may keep another path that DingAuth records.
+    Onboarding endpoints served by DingAuth are in onboarding-v1.openapi.yaml.
 servers:
   - url: https://{appHost}/api/dingauth/connector/v1
     variables:
@@ -42,7 +44,9 @@ paths:
   /assignments:
     get:
       operationId: listAssignments
-      description: Requires scope connector.read.
+      description: |
+        Requires scope connector.read. Roles whose source is DEFAULT or DERIVED MUST be enumerated person by person
+        (paged, editable=false) and agree with /subjects/effective.
       parameters:
         - {$ref: '#/components/parameters/RequestId'}
         - {name: role, in: query, required: true, schema: {type: string}}

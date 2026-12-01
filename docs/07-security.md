@@ -6,6 +6,10 @@
 - 仓库中只提交 `.env.example` 一类占位模板，变量名使用 [templates/env.example](../templates/env.example) 的统一名称。
 - 不同环境使用不同凭据。凭据泄露时由 DingAuth 管理员轮换，应用只更新私有配置。
 
+- **认领令牌是机密**：单次有效、24 小时过期，只放 `Authorization` 头，不进仓库、文档、日志、PR 文本。
+  认领响应只返回一次，立即存入仓库之外、权限 600 的临时文件，用完删除。
+- `conformance/check_directory.py` 与 `check_connector.py` 从环境变量读取密钥、不打印密钥，也不要把密钥写在命令行参数里。
+
 ## 网络
 
 - 访问 DingAuth 必须验证 HTTPS 证书；内部 CA 通过 `SSL_CERT_FILE` 或系统信任库添加，禁止关闭证书校验。

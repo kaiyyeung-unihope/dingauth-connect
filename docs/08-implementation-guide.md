@@ -15,6 +15,7 @@
 | 连接器路由 | 5 个接口、统一错误格式、请求 ID 校验 | 应用现有 Web 框架 |
 | 连接器存储适配 | 复用应用现有角色授予/撤销/查询逻辑；幂等；版本号；授权与审计原子提交 | 应用现有服务层和事务机制 |
 | 测试 | 覆盖 `checklists/acceptance.md` 中 🤖 项 | 应用现有测试框架与隔离数据 |
+| 黑盒检查 | 连接器与目录各跑一遍外部检查，见 [09](09-claim-and-verify.md) | `conformance/check_connector.py`、`conformance/check_directory.py`（Python，仅作外部工具） |
 
 ## 选择 JWT 库时确认
 

@@ -1,0 +1,116 @@
+openapi: 3.1.0
+info:
+  title: DingAuth Onboarding (claim and self-check)
+  version: "1"
+  description: |
+    Companion to connector-v1.openapi.yaml. These two endpoints are served by DingAuth (not by the business app).
+    Flow and failure handling: docs/09-claim-and-verify.md. Defaults and when to ask: docs/10-default-decisions.md.
+
+    Fixed paths (relative to the application's base URL), unless an existing app keeps other paths and DingAuth
+    records them:
+      connector  /api/dingauth/connector/v1
+      webhook    /api/dingauth/webhook
+servers:
+  - url: https://{issuerHost}
+    variables:
+      issuerHost:
+        default: auth.example.invalid
+paths:
+  /api/onboarding/claim:
+    post:
+      operationId: claimOnboarding
+      summary: Exchange a single-use onboarding token for the application's credentials
+      description: |
+        The token is valid for 24 hours and for exactly one successful call. It is a secret.
+        Send it ONLY in the Authorization header, never in a query string or body.
+        The credentials in the response are returned once and cannot be fetched again; save the response
+        immediately to a private file outside the repository. A second use, an expired or a wrong token
+        returns 401 with no further detail.
+      security: [{claimToken: []}]
+      responses:
+        '200':
+          description: Credentials and ready-to-use configuration (contains secrets)
+          content: {application/json: {schema: {$ref: '#/components/schemas/ClaimResult'}}}
+        '401':
+          description: Token already used, expired or wrong. Stop and ask the admin to regenerate the prompt.
+  /api/directory/v1/onboarding/status:
+    get:
+      operationId: getOnboardingStatus
+      summary: Self-check of this application's webhook, connector and directory state
+      description: |
+        Requires a client_credentials bearer token of the application's directory client with scope
+        directory.read (see docs/04-directory-consumer.md). No admin rights are needed.
+        The directory API family may wrap bodies as {"status":"success","code":200,"data":{...}};
+        clients SHOULD accept both the bare object below and the wrapped form (conformance/check_directory.py does).
+      security: [{directoryToken: []}]
+      responses:
+        '200':
+          description: Current onboarding state as seen by DingAuth
+          content: {application/json: {schema: {$ref: '#/components/schemas/OnboardingStatus'}}}
+        '401': {description: Missing or invalid token}
+        '403': {description: Token lacks scope directory.read}
+components:
+  securitySchemes:
+    claimToken:
+      type: http
+      scheme: bearer
+      description: Single-use onboarding token (24 hours). Secret.
+    directoryToken:
+      type: http
+      scheme: bearer
+      description: Access token from POST {issuer}/oauth2/token (client_credentials, scope directory.read).
+  schemas:
+    ClaimResult:
+      type: object
+      required: [appCode, appName, issuer, directoryClientId, directoryClientSecret, webhookSecret, webhookUrl,
+                 connectorBaseUrl, connectorAudience, existing, kitUrl, kitVersion, envFile]
+      properties:
+        appCode: {type: string, pattern: '^[a-z][a-z0-9-]{1,49}$'}
+        appName: {type: string}
+        issuer: {type: string}
+        directoryClientId: {type: string}
+        directoryClientSecret: {type: string, description: Secret.}
+        webhookSecret: {type: string, description: Secret.}
+        webhookUrl: {type: string, description: "URL DingAuth will deliver to, e.g. https://<app>/api/dingauth/webhook"}
+        connectorBaseUrl: {type: string, description: "URL DingAuth will call, e.g. https://<app>/api/dingauth/connector/v1"}
+        connectorAudience: {type: string, description: "urn:dingauth:app:<appCode>"}
+        existing:
+          type: object
+          description: What DingAuth already knows about this application.
+          properties:
+            oidcClientId: {type: string}
+        kitUrl: {type: string}
+        kitVersion: {type: string}
+        envFile:
+          type: string
+          description: |
+            Ready KEY=VALUE text containing DINGAUTH_ISSUER, DINGAUTH_APP_CODE, DINGAUTH_DIRECTORY_EVENTS_ENABLED,
+            DINGAUTH_DIRECTORY_CLIENT_ID, DINGAUTH_DIRECTORY_CLIENT_SECRET, DINGAUTH_DIRECTORY_WEBHOOK_SECRET,
+            DINGAUTH_CONNECTOR_ENABLED, DINGAUTH_CONNECTOR_AUDIENCE. Contains secrets.
+    OnboardingStatus:
+      type: object
+      required: [appCode, webhook, connector, directory]
+      properties:
+        appCode: {type: string}
+        webhook:
+          type: object
+          required: [configured]
+          properties:
+            configured: {type: boolean}
+            url: {type: [string, 'null']}
+            state: {type: [string, 'null'], description: Opaque delivery state label; display it, do not branch on unknown values.}
+            lastDeliveredAt: {type: [string, 'null']}
+            lastError: {type: [string, 'null']}
+        connector:
+          type: object
+          required: [configured]
+          properties:
+            configured: {type: boolean}
+            status: {type: [string, 'null'], description: Opaque probe state label.}
+            latencyMs: {type: [integer, 'null']}
+            kitVersion: {type: [string, 'null']}
+            codeMatches: {type: [boolean, 'null'], description: Manifest application.code equals appCode.}
+        directory:
+          type: object
+          description: Directory subscription details (scope, cursor information); fields may grow.
+          additionalProperties: true
