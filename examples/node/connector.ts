@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import express, { type NextFunction, type Request, type Response, type Router } from 'express';
 import { createLocalJWKSet, createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
 
-export const KIT_VERSION = '1.0.0';
+export const KIT_VERSION = '1.1.0';
 
 export class ConnectorError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) { super(message); }

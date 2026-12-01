@@ -5,6 +5,11 @@ Subcommands:
   keygen  create a test RSA key and a public JWKS file for DINGAUTH_CONNECTOR_JWKS_FILE (non-production only)
   check   call a connector and validate it against spec/connector-v1.openapi.yaml and docs/05-role-connector.md
 
+Every request is sent with a freshly minted token (unique jti), like DingAuth does. The checker never reuses
+one token, so apps that implement jti replay protection (RECOMMENDED, docs/06) are not penalised; idempotency
+(REQUIRED, docs/05) is tested by repeating the same change with new tokens. --probe-replay additionally sends
+one token twice and only reports whether the app rejects it.
+
 Never point --write checks at production. Use a dedicated test role and test person.
 """
 from __future__ import annotations
@@ -71,7 +76,10 @@ class Checker:
                   "jti": str(uuid.uuid4())}
         return jwt.encode(claims, self.key, algorithm="RS256", headers={"typ": typ, "kid": self.kid})
 
-    def call(self, method: str, path: str, token: str | None, **kwargs) -> httpx.Response:
+    def call(self, method: str, path: str, token, **kwargs) -> httpx.Response:
+        """token: a fixed string (negative tests), None, or a callable that mints a fresh token per request."""
+        if callable(token):
+            token = token()
         headers = {"X-DingAuth-Request-Id": str(uuid.uuid4())}
         if token:
             headers["Authorization"] = f"Bearer {token}"
@@ -99,7 +107,7 @@ class Checker:
         return body if ok else None
 
     def run(self) -> int:
-        read = self.token()
+        read = self.reader  # callable: every request gets a new token and jti
         # Token rejection
         self.expect_error("no token -> 401", self.call("GET", "/manifest", None), 401, "INVALID_TOKEN")
         self.expect_error("typ at+jwt -> 401", self.call("GET", "/manifest", self.token(typ="at+jwt")), 401, "INVALID_TOKEN")
@@ -130,18 +138,61 @@ class Checker:
                           self.call("POST", "/assignments/grant", read, json=self._change(roles[0]["code"] if roles else "X")),
                           403, "INSUFFICIENT_SCOPE")
         if self.args.ding_user_id:
-            self.expect_schema("effective schema", self.call("GET", "/subjects/effective", read, params={
+            effective = self.expect_schema("effective schema", self.call("GET", "/subjects/effective", read, params={
                 "dingUserId": self.args.ding_user_id, "dingUnionId": self.args.ding_union_id}), validator("Effective"))
+            if effective:
+                self.check_default_roles_enumerable(read, effective)
             self.expect_error("identity conflict -> 409", self.call("GET", "/subjects/effective", read, params={
                 "dingUserId": self.args.ding_user_id, "dingUnionId": "mismatch-" + uuid.uuid4().hex}), 409, "IDENTITY_CONFLICT")
         self.expect_error("unknown subject -> 404", self.call("GET", "/subjects/effective", read, params={
             "dingUserId": "missing-" + uuid.uuid4().hex, "dingUnionId": "missing-" + uuid.uuid4().hex}), 404, "UNKNOWN_SUBJECT")
+        if self.args.probe_replay:
+            self.probe_replay()
         if self.args.write:
             self.write_checks()
         print(f"\n{self.passes} passed, {len(self.failures)} failed")
         for name in self.failures:
             print(f"  - {name}")
         return 1 if self.failures else 0
+
+    def check_default_roles_enumerable(self, read, effective: dict) -> None:
+        """DEFAULT/DERIVED roles must be enumerable per person in /assignments and agree with /subjects/effective."""
+        for entry in effective["roles"]:
+            sources = {s["source"] for s in entry["sources"]}
+            for source in sorted(sources & {"DEFAULT", "DERIVED"}):
+                found, cursor = False, None
+                for _ in range(500):  # paging guard
+                    params = {"role": entry["role"], "limit": 200}
+                    if cursor:
+                        params["cursor"] = cursor
+                    body = _json(self.call("GET", "/assignments", read, params=params))
+                    if not body or "items" not in body:
+                        break
+                    found = found or any(
+                        i["source"] == source and i["subject"].get("type") == "EMPLOYEE"
+                        and i["subject"].get("dingUserId") == self.args.ding_user_id for i in body["items"])
+                    cursor = body.get("nextCursor")
+                    if found or not cursor:
+                        break
+                self.expect(f"{source} role [{entry['role']}] enumerable in /assignments (paged) and matches effective", found)
+
+    def reader(self) -> str:
+        return self.token()
+
+    def writer(self) -> str:
+        return self.token("connector.read connector.write")
+
+    def probe_replay(self) -> None:
+        """Informational only: jti replay protection is RECOMMENDED, never required."""
+        token = self.token()
+        first = self.call("GET", "/manifest", token)
+        second = self.call("GET", "/manifest", token)
+        if first.status_code != 200:
+            print(f"INFO jti replay probe skipped (first call returned {first.status_code})")
+        elif second.status_code == 401:
+            print("INFO jti replay protection: enforced (recommended)")
+        else:
+            print("INFO jti replay protection: not enforced (recommended, not required; record the reason in the integration record)")
 
     def _change(self, role: str, expected: str | None = None) -> dict:
         body = {"role": role, "reason": "conformance check",
@@ -151,7 +202,7 @@ class Checker:
             body["expectedVersion"] = expected
         return body
 
-    def _manual(self, write: str) -> tuple[bool, str]:
+    def _manual(self, write) -> tuple[bool, str]:
         body = self.call("GET", "/assignments", write, params={"role": self.args.role, "limit": 200}).json()
         held = any(i["source"] == "MANUAL" and i["subject"].get("dingUserId") == self.args.ding_user_id for i in body["items"])
         return held, body["version"]
@@ -159,7 +210,7 @@ class Checker:
     def write_checks(self) -> None:
         if not (self.args.role and self.args.ding_user_id and self.args.ding_union_id):
             raise SystemExit("--write needs --role, --ding-user-id and --ding-union-id")
-        write = self.token("connector.read connector.write")
+        write = self.writer  # callable: a new token per request
         result = validator("ChangeResult")
         initially_held, _ = self._manual(write)
         if initially_held:
@@ -214,6 +265,8 @@ def main() -> int:
     c.add_argument("--timeout", type=float, default=5)
     c.add_argument("--ding-user-id")
     c.add_argument("--ding-union-id")
+    c.add_argument("--probe-replay", action="store_true",
+                   help="send one token twice and report (INFO only) whether the app rejects the replay")
     c.add_argument("--write", action="store_true", help="grant/revoke round trip; restores the initial MANUAL state")
     c.add_argument("--role", help="test role code for --write")
     args = parser.parse_args()

@@ -1,40 +1,40 @@
 # 接入提示词模板
 
-复制下方内容，替换 `<…>` 后交给在业务应用仓库中运行的 agent。
-提示词只说明**接入目标和协议约束**，不指定编程语言、框架或库；实现方式由 agent 按应用现有技术栈决定。
-**不要把任何密钥写进提示词。** 密钥由运维直接写入部署环境私有配置。
+这是 DingAuth 管理中心"创建应用接入"时为管理员**自动填好**的提示词模板。管理员把填好的内容整段粘贴给在业务应用仓库里运行的 agent，
+不需要自己填写或修改。提示词只说明接入目标，不指定编程语言、框架或库；实现方式由 agent 按应用现有技术栈决定。
+
+> **认领令牌是机密。** 它单次有效、24 小时过期，持有它就能一次性取得应用的目录客户端密钥和 webhook 密钥。
+> 只粘贴给要执行接入的 agent；不要发到群聊、工单或提交到仓库。用过或过期后不能再用，需要时在 DingAuth 重新生成。
 
 ---
 
-你要把当前仓库的应用接入 DingAuth 统一管理中心。接入套件：`<套件路径或 git 地址>`，版本 `<VERSION>`。
-先完整阅读套件的 `AGENTS.md` 和 `docs/`，严格遵守其中的协议要求。
+```text
+接入 DingAuth（一次完成，尽量不提问）。
 
-**目标（大方向）**
+套件：<kit-url>，版本 <kit-version>。先读套件的 AGENTS.md，并严格按它执行；决策按 docs/10-default-decisions.md。
+issuer：<issuer>
+应用编码：<app-code>
+连接器基础路径：<connector-base-path>      （新应用为 /api/dingauth/connector/v1）
+webhook 路径：<webhook-path>               （新应用为 /api/dingauth/webhook）
 
-1. 登录保持应用现状：应用继续用自己的钉钉应用免登，不改成经过 DingAuth 登录。
-2. 通讯录改为订阅 DingAuth：人员和部门事实来自 DingAuth 目录，关闭应用自己直连钉钉的通讯录同步。
-3. 角色仍由应用自己存储和执行，对外提供套件规定的角色连接器接口，让 DingAuth 管理中心可以查看和授予/撤销角色（包括管理员）。
+认领令牌（机密，单次有效，24 小时；只放在认领请求的 Authorization: Bearer 头里，不写入任何文件、日志、文档或 PR）：
+<claim-token>
 
-**实现方式**
+目标：应用继续用自己的钉钉免登；通讯录改为订阅 DingAuth；角色仍由应用存储和执行，并提供连接器接口。
+用应用现有的技术栈和规范实现。不部署、不推送；最后给出 PR 文本（只写环境变量名）。
+```
 
-- 使用本应用现有的语言、框架、数据访问方式、测试框架和代码规范。不要为接入引入新的语言或替换框架。
-- 套件 `examples/` 只是帮助理解协议的参考，不要求照搬，也不要因此引入示例所用的库。
-- 协议细节（接口路径与字段、错误码、令牌校验、签名、游标规则）以套件 `docs/` 和 `spec/` 为准，不能按自己的理解改动。
+---
 
-**本应用的分配信息**
+占位符说明（均由 DingAuth 填写）：
 
-- 应用编码 `DINGAUTH_APP_CODE`：`<app-code>`
-- 应用名称：`<应用名称>`
-- 目录客户端 ID：`<app-code>-directory`（密钥不在本提示中，代码只读环境变量）
-- 连接器 audience：`urn:dingauth:app:<app-code>`
-- DingAuth issuer：test `https://auth.unihope.test`，生产 `https://auth.unihope.com`
-- webhook 路径、连接器基础路径：`<可留空，由你按应用路由习惯提出>`
-- 已知角色与预期准入策略：`<可留空，由你调查后提出>`
-- 其他约束：`<如 不改登录页；保留旧钉钉同步代码但默认关闭>`
+| 占位符 | 含义 |
+| --- | --- |
+| `<kit-url>`、`<kit-version>` | 套件地址与版本（与认领结果中的 `kitUrl`、`kitVersion` 一致） |
+| `<issuer>` | DingAuth 地址，例如 test `https://auth.unihope.test`、生产 `https://auth.unihope.com` |
+| `<app-code>` | 应用编码 |
+| `<connector-base-path>`、`<webhook-path>` | 新应用为固定路径；已有应用保留的其他路径由 DingAuth 记录并填入 |
+| `<claim-token>` | 单次认领令牌，**机密** |
 
-**工作方式**
-
-1. 先调查仓库（包括技术栈和现有约定），按套件 `templates/app-integration-record.md` 写出映射方案到
-   `docs/dingauth-connect.md`，列出需要我确认的问题，然后**停下等我确认**。
-2. 确认后实现目录订阅和角色连接器，补充测试，运行测试与一致性检查。
-3. 最后按套件 `AGENTS.md` 的"完成标准"交付说明。不要部署或推送。
+其余信息（应用名称、目录客户端 ID、两个密钥、audience、webhook 与连接器完整地址、`envFile`）由 agent 调用认领接口取得，
+不在提示词里。

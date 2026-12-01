@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, ValidationError
 from .errors import ConnectorError
 from .token import ManagementPrincipal, ManagementTokenVerifier
 
-KIT_VERSION = "1.0.0"
+KIT_VERSION = "1.1.0"
 
 
 class EmployeeSubject(BaseModel):

@@ -92,6 +92,11 @@ X-DingAuth-Signature: <hex(HMAC-SHA256(secret, timestamp + "." + 原始正文字
 
 DingAuth 收到 2xx 才标记送达；否则退避重试，最长每 5 分钟一次。同一客户端只保留最新一次通知。
 
+## 验证
+
+`conformance/check_directory.py` 按本节规则对应用 webhook 做黑盒检查（正确签名、错误签名、错误客户端、过期时间戳），
+并读取 DingAuth 的自检接口，见 [09](09-claim-and-verify.md)。
+
 ## 删除旧的通讯录同步
 
 接入后，应用原有直接调用钉钉通讯录接口的同步任务、钉钉 Stream 订阅必须关闭或删除，
